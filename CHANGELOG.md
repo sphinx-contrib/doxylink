@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Drop support for Python 3.7 (end of life since June 2023); the minimum supported version is now Python 3.8, matching what CI has been testing
+- Drop support for Python 3.7, 3.8 and 3.9; the minimum supported version is now Python 3.10 (3.8 and 3.9 are end of life and no longer available on GitHub's `ubuntu-latest` runners)
 - Alter separators handling to consider `::` and `.` as equivalent. As example, it is possible to refer to a C++ type
     with `MyNamespace.MyType` or to a Python type with `my_module::MyType`. This change was made to match Doxygen's
     own reference resolution algorithm while simplifying the implementation.
