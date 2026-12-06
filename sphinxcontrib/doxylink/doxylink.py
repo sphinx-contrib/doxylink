@@ -442,7 +442,7 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
             # tag file has been modified since sub-cache creation
             report_info(app.env, 'Sub-cache is out of date, rebuilding...')
             mapping = SymbolMap(_parse(), parse_error_ignore_regexes)
-            app.env.doxylink_cache[cache_name] = {'mapping': mapping, 'mtime': modification_time}
+            app.env.doxylink_cache[cache_name] = {'mapping': mapping, 'mtime': modification_time, 'version': __version__}
         elif not app.env.doxylink_cache[cache_name].get('version') or app.env.doxylink_cache[cache_name].get('version') != __version__:
             # sub-cache doesn't have a version or the version doesn't match
             report_info(app.env, 'Sub-cache schema version doesn\'t match, rebuilding...')

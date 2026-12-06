@@ -536,3 +536,33 @@ def test_create_role_remote_tag_file_cache_freshness(monkeypatch, cached_mtime, 
 
     assert get.called == refetched
     assert app.env.doxylink_cache[cache_name]['mtime'] == 1445412480.0
+
+
+def test_create_role_stale_cache_is_rebuilt_once(tmp_path):
+    tag_filename = tmp_path / 'tags.xml'
+    tag_filename.write_text(DUPLICATE_FILENAMES_IN_DIFFERENT_DIRS)
+    cache_name = 'doxylink_stale_cache_test'
+
+    class FakeEnv:
+        pass
+
+    env = FakeEnv()
+    env.doxylink_cache = {
+        cache_name: {
+            'mapping': {},
+            'mtime': os.path.getmtime(tag_filename) - 1,
+            'version': doxylink.__version__,
+        }
+    }
+
+    app = MagicMock()
+    app.env = env
+    app.config.doxylink_parse_error_ignore_regexes = []
+
+    doxylink.create_role(app, str(tag_filename), 'https://example.com', cache_name)
+    rebuilt = env.doxylink_cache[cache_name]
+    assert rebuilt['mapping']['adc_read'].file == 'bsp_drv_adc_8c.html#a1'
+    assert rebuilt['version'] == doxylink.__version__
+
+    doxylink.create_role(app, str(tag_filename), 'https://example.com', cache_name)
+    assert env.doxylink_cache[cache_name] is rebuilt
