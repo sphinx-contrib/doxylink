@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Normalise nested template arguments (e.g. `SharedPtr< ControllerValue< T > >`) the same way with every supported pyparsing version; pyparsing 3.3 changed the spacing, which made the test suite fail on the Python versions that resolve it
 - Read a remote tag file's `Last-Modified` header as UTC when it carries no time zone (the obsolete asctime format), as HTTP requires, instead of as local time
 - Fall back to the current time when a remote tag file's `Last-Modified` header is not a valid date, as when it is missing, instead of failing the build
+- Keep the extension version in the cache when a tag file has changed; the next build found no version and parsed the unchanged tag file again
 
 ### Changed
 
