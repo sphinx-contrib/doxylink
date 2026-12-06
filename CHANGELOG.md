@@ -27,9 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parse C++11-style attributes (e.g. `[[maybe_unused]]`, `[[deprecated("...")]]`) on function arguments instead of failing to parse the whole signature [Issue #68]
 - Parse function-like macros whose only parameter is variadic (`#define MACRO(...)`) or is named like a qualifier keyword (`#define MACRO(enum)`); they were skipped with a parse error and could not be linked [PR #74]
 - Normalise nested template arguments (e.g. `SharedPtr< ControllerValue< T > >`) the same way with every supported pyparsing version; pyparsing 3.3 changed the spacing, which made the test suite fail on the Python versions that resolve it
+- Read a remote tag file's `Last-Modified` header as UTC when it carries no time zone (the obsolete asctime format), as HTTP requires, instead of as local time
+- Fall back to the current time when a remote tag file's `Last-Modified` header is not a valid date, as when it is missing, instead of failing the build
 
 ### Changed
 
+- Drop the `python-dateutil` dependency; the `Last-Modified` header of a remote tag file is now parsed with the standard library
 - Drop support for Python 3.7, 3.8 and 3.9; the minimum supported version is now Python 3.10 (3.8 and 3.9 are end of life and no longer available on GitHub's `ubuntu-latest` runners)
 - Alter separators handling to consider `::` and `.` as equivalent. As example, it is possible to refer to a C++ type
     with `MyNamespace.MyType` or to a Python type with `my_module::MyType`. This change was made to match Doxygen's
