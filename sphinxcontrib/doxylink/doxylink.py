@@ -7,9 +7,10 @@ import time
 import xml.etree.ElementTree as ET
 import urllib.parse
 from collections import namedtuple
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from typing import List, Optional, Tuple, Union
 
-from dateutil.parser import parse as parsedate
 from docutils import nodes, utils
 from sphinx.util.console import bold, standout  # type: ignore  # These are not explicitly exported as functions
 from sphinx import __version__ as sphinx_version
@@ -160,6 +161,29 @@ def is_url(str_to_validate: str) -> bool:
         r'(?::\d+)?' # optional port
         r'(?:/?|[/?]\S+)$', re.IGNORECASE)
     return bool(re.match(regex, str_to_validate))
+
+
+def http_date_to_timestamp(http_date: Optional[str]) -> Optional[float]:
+    ''' Convert an HTTP-date, such as a ``Last-Modified`` header, to a POSIX timestamp
+
+    Accepts the three formats of RFC 9110 section 5.6.7 (IMF-fixdate, RFC 850 and asctime).
+    HTTP-dates are always in UTC, so a date without a time zone (asctime, or ``-0000``) is read as UTC.
+
+    Args:
+        http_date (Optional[str]): Value of the header, or None if the header is missing
+
+    Returns:
+        Optional[float]: The timestamp, or None if the value is missing or not a valid date
+    '''
+    if not http_date:
+        return None
+    try:
+        date = parsedate_to_datetime(http_date)
+    except ValueError:
+        return None
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=timezone.utc)
+    return date.timestamp()
 
 
 class SymbolMap:
@@ -390,9 +414,8 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
             hresponse = requests.head(tag_filename, allow_redirects=True)
             if hresponse.status_code != 200:
                 raise FileNotFoundError
-            try:
-                modification_time = parsedate(hresponse.headers['last-modified']).timestamp()
-            except KeyError:  # no last-modified header from server
+            modification_time = http_date_to_timestamp(hresponse.headers.get('last-modified'))
+            if modification_time is None:  # no valid last-modified header from server
                 modification_time = time.time()
             def _parse():
                 response = requests.get(tag_filename, allow_redirects=True)

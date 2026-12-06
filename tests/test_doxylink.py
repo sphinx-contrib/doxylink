@@ -4,10 +4,12 @@ import os
 import os.path
 import subprocess
 import textwrap
+import time
 import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock
 
 import pytest
+from requests.structures import CaseInsensitiveDict
 from testfixtures import LogCapture
 
 from sphinxcontrib.doxylink import doxylink
@@ -431,3 +433,106 @@ def test_path_qualified_files_do_not_break_namespace_lookup():
 
     assert mapping['PolyVox::Array'].file == 'classPolyVox_1_1Array.html'
     assert mapping['PolyVox'].file == 'namespacePolyVox.html'
+
+
+@pytest.mark.parametrize('http_date, expected', [
+    ('Wed, 21 Oct 2015 07:28:00 GMT', 1445412480.0),  # IMF-fixdate
+    ('Sun, 06 Nov 1994 08:49:37 GMT', 784111777.0),  # IMF-fixdate
+    ('Sunday, 06-Nov-94 08:49:37 GMT', 784111777.0),  # obsolete RFC 850 format, two-digit year
+    ('Sun Nov  6 08:49:37 1994', 784111777.0),  # obsolete asctime format, no time zone: UTC
+    ('Wed, 21 Oct 2015 07:28:00 -0000', 1445412480.0),  # explicitly unknown offset: UTC
+    ('Wed, 21 Oct 2015 07:28:00 +0200', 1445405280.0),  # non-compliant numeric offset is honoured
+    ('Wed, 21 Oct 2015 07:28:00 UTC', 1445412480.0),
+    ('wed, 21 oct 2015 07:28:00 gmt', 1445412480.0),
+    ('  Wed, 21 Oct 2015 07:28:00 GMT  ', 1445412480.0),
+    ('Thu, 01 Jan 1970 00:00:00 GMT', 0.0),
+])
+def test_http_date_to_timestamp(http_date, expected):
+    assert doxylink.http_date_to_timestamp(http_date) == expected
+
+
+@pytest.mark.parametrize('http_date', [
+    None,
+    '',
+    'garbage',
+    '2015-10-21T07:28:00Z',
+    'Wed, 21 Foo 2015 07:28:00 GMT',
+    'Wed, 32 Oct 2015 07:28:00 GMT',
+    'Wed, 21 Oct 2015 25:28:00 GMT',
+])
+def test_http_date_to_timestamp_invalid(http_date):
+    assert doxylink.http_date_to_timestamp(http_date) is None
+
+
+@pytest.fixture
+def non_utc_local_time(monkeypatch):
+    if not hasattr(time, 'tzset'):
+        pytest.skip('time.tzset is not available on this platform')
+    monkeypatch.setenv('TZ', 'America/New_York')
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize('http_date', [
+    'Sun Nov  6 08:49:37 1994',
+    'Sun, 06 Nov 1994 08:49:37 -0000',
+])
+def test_http_date_to_timestamp_without_zone_ignores_local_time(non_utc_local_time, http_date):
+    assert time.localtime(0).tm_gmtoff != 0
+    assert doxylink.http_date_to_timestamp(http_date) == 784111777.0
+
+
+def _remote_tag_file_app(monkeypatch, headers, cache=None):
+    head_response = MagicMock(status_code=200, headers=CaseInsensitiveDict(headers))
+    get_response = MagicMock(status_code=200, text=DUPLICATE_FILENAMES_IN_DIFFERENT_DIRS)
+    head = MagicMock(return_value=head_response)
+    get = MagicMock(return_value=get_response)
+    monkeypatch.setattr(doxylink.requests, 'head', head)
+    monkeypatch.setattr(doxylink.requests, 'get', get)
+
+    class FakeEnv:
+        pass
+
+    env = FakeEnv()
+    if cache is not None:
+        env.doxylink_cache = cache
+
+    app = MagicMock()
+    app.env = env
+    app.config.doxylink_parse_error_ignore_regexes = []
+    return app, get
+
+
+@pytest.mark.parametrize('headers, expected_mtime', [
+    ({'Last-Modified': 'Wed, 21 Oct 2015 07:28:00 GMT'}, 1445412480.0),
+    ({'last-modified': 'Wed, 21 Oct 2015 07:28:00 GMT'}, 1445412480.0),
+    ({}, 2000000000.0),  # no header: fall back to the current time
+    ({'Last-Modified': 'garbage'}, 2000000000.0),  # invalid header: fall back to the current time
+])
+def test_create_role_remote_tag_file_modification_time(monkeypatch, headers, expected_mtime):
+    monkeypatch.setattr(doxylink.time, 'time', lambda: 2000000000.0)
+    app, get = _remote_tag_file_app(monkeypatch, headers)
+    cache_name = 'doxylink_remote_mtime_test'
+
+    doxylink.create_role(app, 'https://example.com/tags.xml', 'https://example.com', cache_name)
+
+    get.assert_called_once()
+    assert app.env.doxylink_cache[cache_name]['mtime'] == expected_mtime
+    assert app.env.doxylink_cache[cache_name]['mapping']['adc_read'].file == 'bsp_drv_adc_8c.html#a1'
+
+
+@pytest.mark.parametrize('cached_mtime, refetched', [
+    (1445412480.0, False),  # cache is as new as the remote tag file
+    (1445412479.0, True),  # remote tag file is newer than the cache
+])
+def test_create_role_remote_tag_file_cache_freshness(monkeypatch, cached_mtime, refetched):
+    cache_name = 'doxylink_remote_cache_test'
+    cache = {cache_name: {'mapping': {}, 'mtime': cached_mtime, 'version': doxylink.__version__}}
+    app, get = _remote_tag_file_app(monkeypatch, {'Last-Modified': 'Wed, 21 Oct 2015 07:28:00 GMT'}, cache)
+
+    doxylink.create_role(app, 'https://example.com/tags.xml', 'https://example.com', cache_name)
+
+    assert get.called == refetched
+    assert app.env.doxylink_cache[cache_name]['mtime'] == 1445412480.0
