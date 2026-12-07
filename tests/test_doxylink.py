@@ -566,3 +566,30 @@ def test_create_role_stale_cache_is_rebuilt_once(tmp_path):
 
     doxylink.create_role(app, str(tag_filename), 'https://example.com', cache_name)
     assert env.doxylink_cache[cache_name] is rebuilt
+
+
+def test_class_specialization_edge_spacing():
+    root = ET.Element('tagfile')
+    for kind, name, filename in [
+        ('class', 'lab::Box<int>', 'compact.html'),
+        ('struct', 'lab::Box< long >', 'spaced.html'),
+        ('class', 'other::lab::Box<long>', 'other.html'),
+        ('class', 'lab::Box<short>', 'first.html'),
+        ('class', 'lab::Box< short >', 'second.html'),
+        ('page', 'lab::Guide< long >', 'guide.html'),
+    ]:
+        compound = ET.SubElement(root, 'compound', kind=kind)
+        ET.SubElement(compound, 'name').text = name
+        ET.SubElement(compound, 'filename').text = filename
+    mapping = doxylink.SymbolMap(ET.ElementTree(root))
+
+    assert mapping['lab::Box< int >'].file == 'compact.html'
+    assert mapping['lab::Box<long>'].file == 'spaced.html'
+    assert mapping['lab::Box<short>'].file == 'first.html'
+    assert mapping['lab::Box< short >'].file == 'second.html'
+    with pytest.raises(LookupError, match='Ambiguous'):
+        mapping['lab::Box<short >']
+    assert mapping['Box<long>'].file == 'other.html'  # Existing suffix lookup.
+    for missing in ['Box< int >', 'lab::Box<long>()', 'lab::Guide<long>']:
+        with pytest.raises(LookupError):
+            mapping[missing]
