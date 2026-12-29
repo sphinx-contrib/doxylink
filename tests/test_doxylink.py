@@ -353,6 +353,7 @@ def test_create_role_adds_doxylink_css_class():
     ('Foo <PolyVox::Array<0,ElementType>>', (True, 'Foo', 'PolyVox::Array<0,ElementType>')),
     ('Foo <ns::Map<int, std::vector<int>>>', (True, 'Foo', 'ns::Map<int, std::vector<int>>')),
     ('Foo <ns::Array<0,T>::method(int)>', (True, 'Foo', 'ns::Array<0,T>::method(int)')),
+    ('Array\x00<0,T> <ns::Array<0,T>>', (True, 'Array\x00<0,T>', 'ns::Array<0,T>')),  # escaped '<' in the title
     ('PolyVox::Array\x00<0,ElementType>', (False, 'PolyVox::Array\x00<0,ElementType>', 'PolyVox::Array\x00<0,ElementType>')),  # escaped '<'
 ])
 def test_split_explicit_title(text, expected):
@@ -568,20 +569,29 @@ def test_create_role_stale_cache_is_rebuilt_once(tmp_path):
     assert env.doxylink_cache[cache_name] is rebuilt
 
 
-def test_class_specialization_edge_spacing():
+def make_symbol_map(*compounds):
     root = ET.Element('tagfile')
-    for kind, name, filename in [
+    for kind, name, filename, *members in compounds:
+        compound = ET.SubElement(root, 'compound', kind=kind)
+        ET.SubElement(compound, 'name').text = name
+        ET.SubElement(compound, 'filename').text = filename
+        for member_name, arglist, anchor in members:
+            member = ET.SubElement(compound, 'member', kind='function')
+            ET.SubElement(member, 'name').text = member_name
+            ET.SubElement(member, 'anchorfile').text = filename
+            ET.SubElement(member, 'anchor').text = anchor
+            ET.SubElement(member, 'arglist').text = arglist
+    return doxylink.SymbolMap(ET.ElementTree(root))
+
+
+def test_class_specialization_edge_spacing():
+    mapping = make_symbol_map(
         ('class', 'lab::Box<int>', 'compact.html'),
         ('struct', 'lab::Box< long >', 'spaced.html'),
         ('class', 'other::lab::Box<long>', 'other.html'),
         ('class', 'lab::Box<short>', 'first.html'),
         ('class', 'lab::Box< short >', 'second.html'),
-        ('page', 'lab::Guide< long >', 'guide.html'),
-    ]:
-        compound = ET.SubElement(root, 'compound', kind=kind)
-        ET.SubElement(compound, 'name').text = name
-        ET.SubElement(compound, 'filename').text = filename
-    mapping = doxylink.SymbolMap(ET.ElementTree(root))
+    )
 
     assert mapping['lab::Box< int >'].file == 'compact.html'
     assert mapping['lab::Box<long>'].file == 'spaced.html'
@@ -590,6 +600,46 @@ def test_class_specialization_edge_spacing():
     with pytest.raises(LookupError, match='Ambiguous'):
         mapping['lab::Box<short >']
     assert mapping['Box<long>'].file == 'other.html'  # Existing suffix lookup.
-    for missing in ['Box< int >', 'lab::Box<long>()', 'lab::Guide<long>']:
-        with pytest.raises(LookupError):
-            mapping[missing]
+    assert mapping['Box< int >'].file == 'compact.html'
+    with pytest.raises(LookupError):
+        mapping['lab::Box<long>()']
+
+
+@pytest.mark.parametrize('symbol, expected', [
+    ('lab::Box', 'box.html'),
+    ('lab::Pair<A,B>', 'pair.html'),
+    ('lab::Pair< A , B >', 'pair.html'),
+    ('lab.Pair<A, B>', 'pair.html'),
+    ('Pair<A,B>', 'pair.html'),
+    ('lab::Vec<Ptr<T>>', 'vec.html'),
+    ('lab::Vec<Ptr<T> >', 'vec.html'),
+    ('lab::Outer<int>::Inner<long>', 'inner.html'),
+    ('Global<unsigned  int>', 'global.html'),
+    ('lab::Ref<const T&>', 'ref.html'),
+    ('lab::Box<int>::get', 'boxint.html#a1'),
+    ('lab::Box<int>::get()', 'boxint.html#a1'),
+    ('lab::Box<int>::set(int)', 'boxint.html#a2'),
+    ('lab::Box<int>::set(long)', 'boxint.html#a3'),
+])
+def test_template_spacing(symbol, expected):
+    mapping = make_symbol_map(
+        ('class', 'lab::Box', 'box.html'),
+        ('class', 'lab::Box< int >', 'boxint.html',
+         ('get', '()', 'a1'), ('set', '(int value)', 'a2'), ('set', '(long value)', 'a3')),
+        ('class', 'lab::Pair< A, B >', 'pair.html'),
+        ('class', 'lab::Vec< Ptr< T > >', 'vec.html'),
+        ('class', 'lab::Outer< int >::Inner< long >', 'inner.html'),
+        ('struct', 'Global< unsigned int >', 'global.html'),
+        ('class', 'lab::Ref< const T & >', 'ref.html'),
+    )
+    assert mapping[symbol].file == expected
+
+
+@pytest.mark.parametrize('symbol', ['lab::Box<short>', 'Global<unsignedint>', 'lab::Box<int>::set(short)'])
+def test_template_spacing_no_match(symbol):
+    mapping = make_symbol_map(
+        ('class', 'lab::Box< int >', 'boxint.html', ('set', '(int value)', 'a1')),
+        ('struct', 'Global< unsigned int >', 'global.html'),
+    )
+    with pytest.raises(LookupError):
+        mapping[symbol]

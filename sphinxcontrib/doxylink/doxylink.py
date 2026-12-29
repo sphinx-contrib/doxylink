@@ -46,6 +46,16 @@ def canonicalise_separators(name: str) -> str:
     return name.replace('::', '.')
 
 
+def strip_insignificant_spaces(name: str) -> str:
+    '''
+    Returns `name` with only the whitespace that separates two words, as in ``unsigned int``.
+
+    Doxygen writes the template arguments of a specialization as ``Array< 0, ElementType >``,
+    whereas ``Array<0,ElementType>`` is an equally valid spelling of the same symbol.
+    '''
+    return re.sub(r'(?<!\w) | (?!\w)', '', ' '.join(name.split()))
+
+
 class Entry(namedtuple('_Entry', ['name', 'kind', 'file', 'arglist', 'canonical_name'])):
     '''Represents a documentation entry produced by Doxygen.
     '''
@@ -187,14 +197,6 @@ def http_date_to_timestamp(http_date: Optional[str]) -> Optional[float]:
     return date.timestamp()
 
 
-def _specialization_key(name: str) -> Optional[Tuple[str, str]]:
-    # Keep the argument spelling intact except for whitespace at the two outer edges.
-    prefix, opening, arguments = name.partition('<')
-    if opening and '::' in prefix and arguments.endswith('>'):
-        return prefix, arguments[:-1].strip()
-    return None
-
-
 class SymbolMap:
     """A SymbolMap maps symbols to Entries."""
     def __init__(self, xml_doc: ET.ElementTree, parse_error_ignore_regexes: Optional[List[str]] = None) -> None:
@@ -205,17 +207,14 @@ class SymbolMap:
 
 
     @cached_property
-    def _specializations(self) -> dict[Tuple[str, str], List[Entry]]:
-        index: dict[Tuple[str, str], List[Entry]] = {}
-        for entry in self._entries:
-            if entry.kind in ('class', 'struct'):
-                key = _specialization_key(entry.name)
-                if key is not None:
-                    index.setdefault(key, []).append(entry)
-        return index
+    def _compact_template_entries(self) -> List[Entry]:
+        '''The entries with angle brackets in their name, with a canonical name without insignificant spaces'''
+        return sorted(entry._replace(canonical_name=strip_insignificant_spaces(entry.canonical_name))
+                      for entry in self._entries if entry.is_template)
 
 
-    def _find_entries(self, canonical_name: str, kind: Optional[str], arglist: Optional[str]) -> List[Entry]:
+    def _find_entries(self, canonical_name: str, kind: Optional[str], arglist: Optional[str],
+                      entries: Optional[List[Entry]] = None) -> List[Entry]:
         '''
         Finds all potentially matching entries in the symbol list.
 
@@ -223,17 +222,21 @@ class SymbolMap:
             canonical_name (str): the name symbol to search for in canonical form (see :func:`canonicalise_separators`)
             kind (Optional[str]): the kind of symbols to search for
             arglist (str): normalised function argument list
+            entries (Optional[list[Entry]]): sorted entries to search instead of the full symbol list
 
         Returns:
             list[Entry]: all entries whose name ends with 'canonical_name'
         '''
 
+        if entries is None:
+            entries = self._entries
+
         matches = []
 
         # Thanks to the sorting, all we need to do is iterate from the first to
         # the last matching entry.
-        start = bisect.bisect_left(self._entries, canonical_name[::-1])  # type:ignore
-        for candidate in self._entries[start:]:
+        start = bisect.bisect_left(entries, canonical_name[::-1])  # type:ignore
+        for candidate in entries[start:]:
             if not candidate.canonical_name.endswith(canonical_name):
                 # Reached the end of entries that end in 'name'
                 break
@@ -298,14 +301,18 @@ class SymbolMap:
         # Restrict to functions when given an argument list
         kind = 'function' if normalised_arglist else None
         candidates = self._find_entries(canonical_name, kind, normalised_arglist)
-        if not normalised_arglist and not (candidates and candidates[0].canonical_name == canonical_name):
-            key = _specialization_key(symbol)
-            if key is not None:
-                matches = self._specializations.get(key, [])
-                if len({entry.file for entry in matches}) > 1:
-                    raise LookupError(f'Ambiguous class specialization "{symbol}"')
-                if matches:
-                    return matches[0]
+
+        # The spelling of the tag file takes precedence over one that only differs in template spacing
+        if '<' in symbol and not (candidates and candidates[0].canonical_name == canonical_name):
+            compact_name = strip_insignificant_spaces(canonical_name)
+            compact_candidates = self._find_entries(compact_name, kind, normalised_arglist,
+                                                    self._compact_template_entries)
+            exact = [c for c in compact_candidates if c.canonical_name == compact_name]
+            if len({c.name for c in exact}) > 1 and len({c.file for c in exact}) > 1:
+                raise LookupError(f'Ambiguous template spacing in "{symbol}"')
+            if exact or not candidates:
+                return self._disambiguate(compact_name, compact_candidates)
+
         return self._disambiguate(canonical_name, candidates)
 
 

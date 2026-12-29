@@ -60,6 +60,11 @@ In this case, the text inside the angle brackets will be used to match up with D
         :polyvox:`Array <PolyVox::Array<0,ElementType>>`
 
     then that will work without having to escape anything.
+    An opening ``<`` in the displayed text itself does need to be escaped:
+
+    .. code-block:: rst
+
+        :polyvox:`Array\<0,ElementType> <PolyVox::Array<0,ElementType>>`
 
 Namespaces, classes etc.
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -71,6 +76,8 @@ If there is ambiguity then simply enter the fully qualified name like:
 .. code-block:: rst
 
     :polyvox:`PolyVox::Utils::Volume` or :polyvox:`PolyVox::Utils::Volume <Volume>`
+
+Spacing in template arguments is ignored, so ``PolyVox::Array<0,ElementType>`` matches the ``PolyVox::Array< 0, ElementType >`` that Doxygen writes to the tag file.
 
 Functions
 ^^^^^^^^^
