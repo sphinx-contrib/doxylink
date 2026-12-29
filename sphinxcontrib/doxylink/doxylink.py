@@ -9,6 +9,7 @@ import urllib.parse
 from collections import namedtuple
 from datetime import timezone
 from email.utils import parsedate_to_datetime
+from functools import cached_property
 from typing import List, Optional, Tuple, Union
 
 from docutils import nodes, utils
@@ -186,6 +187,14 @@ def http_date_to_timestamp(http_date: Optional[str]) -> Optional[float]:
     return date.timestamp()
 
 
+def _specialization_key(name: str) -> Optional[Tuple[str, str]]:
+    # Keep the argument spelling intact except for whitespace at the two outer edges.
+    prefix, opening, arguments = name.partition('<')
+    if opening and '::' in prefix and arguments.endswith('>'):
+        return prefix, arguments[:-1].strip()
+    return None
+
+
 class SymbolMap:
     """A SymbolMap maps symbols to Entries."""
     def __init__(self, xml_doc: ET.ElementTree, parse_error_ignore_regexes: Optional[List[str]] = None) -> None:
@@ -193,6 +202,17 @@ class SymbolMap:
 
         # Sort the entry list for use with bisect
         self._entries = sorted(entries)
+
+
+    @cached_property
+    def _specializations(self) -> dict[Tuple[str, str], List[Entry]]:
+        index: dict[Tuple[str, str], List[Entry]] = {}
+        for entry in self._entries:
+            if entry.kind in ('class', 'struct'):
+                key = _specialization_key(entry.name)
+                if key is not None:
+                    index.setdefault(key, []).append(entry)
+        return index
 
 
     def _find_entries(self, canonical_name: str, kind: Optional[str], arglist: Optional[str]) -> List[Entry]:
@@ -278,6 +298,14 @@ class SymbolMap:
         # Restrict to functions when given an argument list
         kind = 'function' if normalised_arglist else None
         candidates = self._find_entries(canonical_name, kind, normalised_arglist)
+        if not normalised_arglist and not (candidates and candidates[0].canonical_name == canonical_name):
+            key = _specialization_key(symbol)
+            if key is not None:
+                matches = self._specializations.get(key, [])
+                if len({entry.file for entry in matches}) > 1:
+                    raise LookupError(f'Ambiguous class specialization "{symbol}"')
+                if matches:
+                    return matches[0]
         return self._disambiguate(canonical_name, candidates)
 
 
