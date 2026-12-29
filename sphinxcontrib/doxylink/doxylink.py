@@ -120,6 +120,12 @@ class Entry(namedtuple('_Entry', ['name', 'kind', 'file', 'arglist', 'canonical_
         return '<' in self.name
 
 
+    @property
+    def signature(self) -> str:
+        '''The qualified name with the argument list, if present.'''
+        return self.name + (self.arglist or '')
+
+
 def report_info(env, msg, docname=None, lineno=None):
     '''Convenience function for logging an informational
 
@@ -248,7 +254,7 @@ class SymbolMap:
         return matches
 
 
-    def _disambiguate(self, canonical_name: str, candidates: List[Entry]) -> Entry:
+    def _disambiguate(self, canonical_name: str, candidates: List[Entry]) -> Tuple[Entry, Optional[List[Entry]]]:
         '''
         Returns the best-fitting candidate for the given symbol name. All
         candidates are expected to be valid.
@@ -258,7 +264,7 @@ class SymbolMap:
             candidates (list[Entry]): list of candidates to choose from
 
         Returns:
-            Entry: the best candidate
+            The selected entry and the list used to choose the shortest match, if needed.
         '''
 
         if not candidates:
@@ -266,7 +272,7 @@ class SymbolMap:
 
         # An exact match would appear at the beginning of the list.
         if len(candidates) == 1 or candidates[0].canonical_name == canonical_name:
-            return candidates[0]
+            return candidates[0], None
 
         # If there is more than one candidate then there is an ambiguity
         # Often this is due to the symbol matching the name of the constructor as well as the class name itself
@@ -275,25 +281,30 @@ class SymbolMap:
 
         # If there is only one by here we return it.
         if len(classes) == 1:
-            return classes[0]
+            return classes[0], None
 
         # Now, to disambiguate between ``PolyVox::Array< 1, ElementType >::operator[]`` and ``PolyVox::Array::operator[]`` matching ``operator[]``,
         # we will ignore templated (as in C++ templates) tag names by removing names containing ``<``
         no_templates = [c for c in candidates if not c.is_template]
 
         if len(no_templates) == 1:
-            return no_templates[0]
+            return no_templates[0], None
 
         # If not found by now, return the shortest match, assuming that's the most specific
         if no_templates:
-            # TODO return a warning here?
-            return min(no_templates, key=lambda entry: len(entry.name))
+            return min(no_templates, key=lambda entry: len(entry.name)), no_templates
 
         # TODO Offer fuzzy suggestion
         raise LookupError('Could not find a match')
 
 
     def __getitem__(self, item: str) -> Entry:
+        entry, _ = self.resolve(item)
+        return entry
+
+
+    def resolve(self, item: str) -> Tuple[Entry, Optional[List[Entry]]]:
+        '''Return the selected entry and any candidates involved in a shortest-match fallback.'''
         symbol, normalised_arglist = normalise(item)
 
         canonical_name = canonicalise_separators(symbol)
@@ -436,6 +447,7 @@ def split_explicit_title(text: str) -> Tuple[bool, str, str]:
 
 def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
     parse_error_ignore_regexes = getattr(app.config, 'doxylink_parse_error_ignore_regexes', [])
+    warn_on_ambiguous = getattr(app.config, 'doxylink_warn_on_ambiguous', False)
 
     if parse_error_ignore_regexes:
         report_info(app.env, f'Using parse error ignore patterns: {", ".join(parse_error_ignore_regexes)}')
@@ -501,8 +513,13 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
             warning_messages.append('Could not find match for `%s` because tag file not found' % part)
             return [nodes.inline(title, title)], []
 
+        candidates = None
         try:
-            url = app.env.doxylink_cache[cache_name]['mapping'][part]
+            mapping = app.env.doxylink_cache[cache_name]['mapping']
+            if warn_on_ambiguous and isinstance(mapping, SymbolMap):
+                url, candidates = mapping.resolve(part)
+            else:
+                url = mapping[part]
         except LookupError as error:
             inliner.reporter.warning(f'Could not find match for `{part}` in `{tag_filename}` tag file. Error reported was {error}', line=lineno)
             return [nodes.inline(title, title)], []
@@ -511,6 +528,12 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
                                      'If this is not the case, it is a doxylink bug so please report it.'
                                      'Error reported was: %s' % (part, error), line=lineno)
             return [nodes.inline(title, title)], []
+
+        if candidates:
+            others = ', '.join(f'`{entry.signature}`' for entry in candidates if entry is not url)
+            inliner.reporter.warning(
+                f'Ambiguous match for `{part}`. Linking to the shortest match `{url.signature}`. '
+                f'Other matches include {others}.', line=lineno)
 
         if pdf and app.builder.format == 'latex':
             full_url = join(pdf, '#', url.file)

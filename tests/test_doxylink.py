@@ -6,6 +6,7 @@ import subprocess
 import textwrap
 import time
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -582,6 +583,71 @@ def make_symbol_map(*compounds):
             ET.SubElement(member, 'anchor').text = anchor
             ET.SubElement(member, 'arglist').text = arglist
     return doxylink.SymbolMap(ET.ElementTree(root))
+
+
+def test_resolve_reports_only_shortest_match_candidates():
+    mapping = make_symbol_map(
+        ('namespace', 'longer', 'longer.html', ('run', '(long)', 'a')),
+        ('namespace', 'api', 'api.html', ('run', '(int)', 'b')),
+        ('class', 'Box<T>', 'box.html', ('run', '()', 'c')),
+    )
+
+    entry, candidates = mapping.resolve('run')
+    assert entry is mapping['run']
+    assert entry.file == 'api.html#b'
+    assert {candidate.signature for candidate in candidates} == {'api::run(int)', 'longer::run(long)'}
+
+
+@pytest.mark.parametrize('symbol, expected', [
+    ('Box', 'Box'),                 # exact match
+    ('Only', 'api::Only'),          # single candidate
+    ('Item', 'api::Item'),          # class preferred over its constructor
+    ('get', 'api::Item::get'),      # unique non-template candidate
+])
+def test_resolve_unambiguous(symbol, expected):
+    mapping = make_symbol_map(
+        ('class', 'Box', 'box.html'),
+        ('class', 'api::Box', 'other.html'),
+        ('class', 'api::Only', 'only.html'),
+        ('class', 'api::Item', 'item.html', ('Item', '()', 'ctor'), ('get', '()', 'get')),
+        ('class', 'api::Item<T>', 'template.html', ('get', '()', 'get')),
+    )
+
+    entry, candidates = mapping.resolve(symbol)
+    assert entry.name == expected
+    assert candidates is None
+
+
+@pytest.mark.parametrize('warn, target, expect_warning', [
+    (None, 'adc.c', False),
+    (False, 'adc.c', False),
+    (True, 'adc.c', True),
+    (True, 'drv/adc.c', False),
+])
+def test_create_role_warn_on_ambiguous(tmp_path, warn, target, expect_warning):
+    tag_file = tmp_path / 'files.tag'
+    tag_file.write_text(DUPLICATE_FILENAMES_IN_DIFFERENT_DIRS, encoding='utf-8')
+    app = SimpleNamespace(config=SimpleNamespace(), env=SimpleNamespace())
+    if warn is not None:
+        app.config.doxylink_warn_on_ambiguous = warn
+    role = doxylink.create_role(app, str(tag_file), 'https://example.com/', 'files')
+    inliner = MagicMock()
+
+    text = f'source <{target}>'
+    links, messages = role('files', f':files:`{text}`', text, 12, inliner)
+
+    assert messages == []
+    assert links[0].astext() == 'source'
+    assert links[0]['refuri'] == 'https://example.com/bsp_drv_adc_8c.html'
+    if expect_warning:
+        inliner.reporter.warning.assert_called_once()
+        args, kwargs = inliner.reporter.warning.call_args
+        assert kwargs['line'] == 12
+        assert 'Ambiguous match for `adc.c`' in args[0]
+        assert 'shortest match `src/bsp/drv/adc.c`' in args[0]
+        assert 'src/hal/peripheral/adc.c' in args[0]
+    else:
+        inliner.reporter.warning.assert_not_called()
 
 
 def test_class_specialization_edge_spacing():
