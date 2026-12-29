@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Declare `requests`, which is used to fetch remote tag files, as a dependency; it was only installed because Sphinx depends on it
 - Add `.readthedocs.yaml` and declare `sphinx-rtd-theme` as an optional `doc` dependency; the documentation site's builds were failing silently and serving a stale build that was missing recently documented configuration values [Issue #73]
 - Allow templated symbols inside the angle brackets of an explicit title, e.g. ``:polyvox:`Array <PolyVox::Array<0,ElementType>>` ``, as the documentation already promised [Issue #48]
+- Ignore spacing differences in the template arguments of a symbol, so that `ns::Array<0,ElementType>` links to what Doxygen writes as `ns::Array< 0, ElementType >`; this also applies to members of template specializations [Issue #82, PR #91]
 - Parse C++11-style attributes (e.g. `[[maybe_unused]]`, `[[deprecated("...")]]`) on function arguments instead of failing to parse the whole signature [Issue #68]
 - Parse function-like macros whose only parameter is variadic (`#define MACRO(...)`) or is named like a qualifier keyword (`#define MACRO(enum)`); they were skipped with a parse error and could not be linked [PR #74]
 - Normalise nested template arguments (e.g. `SharedPtr< ControllerValue< T > >`) the same way with every supported pyparsing version; pyparsing 3.3 changed the spacing, which made the test suite fail on the Python versions that resolve it
