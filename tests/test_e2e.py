@@ -131,13 +131,13 @@ def doxylink_setup(tmp_path: Path) -> Path:
     # Create Doxyfile
     doxyfile = docs_dir / "Doxyfile"
     doxyfile.write_text(
-        f"""
+        """
 PROJECT_NAME = "Test Project"
-OUTPUT_DIRECTORY = {docs_dir / "doxygen_out"}
-GENERATE_TAGFILE = {docs_dir / "test.tag"}
+OUTPUT_DIRECTORY = doxygen_out
+GENERATE_TAGFILE = test.tag
 GENERATE_XML = YES
 GENERATE_HTML = YES
-INPUT = {src_dir}
+INPUT = ../src
 QUIET = YES
 EXTRACT_ALL = YES
 """,
@@ -145,7 +145,7 @@ EXTRACT_ALL = YES
     )
 
     # Run Doxygen
-    subprocess.check_call(["doxygen", str(doxyfile)], cwd=docs_dir)
+    subprocess.check_call(["doxygen", doxyfile.name], cwd=docs_dir)
 
     # Verify tag file exists
     tag_file = docs_dir / "test.tag"
@@ -160,11 +160,11 @@ EXTRACT_ALL = YES
     # Since sphinx output will be in docs_dir/_build/html, and doxygen is in docs_dir/doxygen_out/html
     # The relative path from _build/html to doxygen_out/html is ../../doxygen_out/html
     conf_py.write_text(
-        f"""
+        """
 extensions = ['sphinxcontrib.doxylink']
-doxylink = {{
-    'test': ('{tag_file.resolve()}', '../../doxygen_out/html'),
-}}
+doxylink = {
+    'test': ('test.tag', '../../doxygen_out/html'),
+}
 master_doc = 'index'
 """,
         encoding="utf-8",

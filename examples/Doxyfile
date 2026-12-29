@@ -5,6 +5,7 @@ RECURSIVE              = YES
 STRIP_FROM_PATH        = src
 FILE_PATTERNS          = *.h,*.cs,*.py
 EXTRACT_ALL            = YES
+CASE_SENSE_NAMES       = YES
 GENERATE_TAGFILE       = my_lib.tag
 GENERATE_LATEX         = NO
 GENERATE_HTML          = NO
