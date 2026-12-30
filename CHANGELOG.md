@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read a remote tag file's `Last-Modified` header as UTC when it carries no time zone (the obsolete asctime format), as HTTP requires, instead of as local time
 - Fall back to the current time when a remote tag file's `Last-Modified` header is not a valid date, as when it is missing, instead of failing the build
 - Keep the extension version in the cache when a tag file has changed; the next build found no version and parsed the unchanged tag file again
+- Reread the documents that use a local tag file when that file changes, so that their links are updated and the refreshed cache is saved even if no source file changed [Issue #14, PR #95]
+- Use forward slashes in generated links when building on Windows; a root directory without a trailing slash and links from nested pages could contain backslashes [PR #94]
 
 ### Changed
 
