@@ -198,6 +198,13 @@ Configuration values
 
     A boolean that decides whether parentheses are appended to function and method role text. Default is ``True``.
 
+.. confval:: doxylink_warn_on_ambiguous
+
+    Set this boolean to ``True`` to warn when Doxylink has to choose the shortest of
+    several matching names. The link still points to the shortest match. The warning
+    lists the selected name and the other candidates so you can use a fully qualified
+    name to make the target explicit. The default is ``False``.
+
 .. confval:: doxylink_pdf_files
 
     Doxylink can be configured to download remote Doxygen pdf files or copy them from a local location.
