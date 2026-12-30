@@ -361,7 +361,11 @@ def test_split_explicit_title(text, expected):
     assert doxylink.split_explicit_title(text) == expected
 
 
-def test_create_role_explicit_title_with_template_target():
+@pytest.mark.parametrize('rootdir, expected', [
+    ('https://example.com', 'https://example.com/foo.html'),
+    (r'api\html', '../../api/html/foo.html'),
+])
+def test_create_role_explicit_title_with_template_target(tmp_path, rootdir, expected):
     symbol = 'PolyVox::Array<0,ElementType>'
     entry = MagicMock()
     entry.file = 'foo.html'
@@ -387,15 +391,18 @@ def test_create_role_explicit_title_with_template_target():
     app.config.doxylink_parse_error_ignore_regexes = []
     app.config.add_function_parentheses = True
 
-    role = doxylink.create_role(app, tag_filename, 'https://example.com', cache_name)
+    env.srcdir = str(tmp_path)
+    inliner = MagicMock()
+    inliner.document.attributes = {'source': str(tmp_path / 'guide' / 'user' / 'page.rst')}
+    role = doxylink.create_role(app, tag_filename, rootdir, cache_name)
 
     text = f'Array <{symbol}>'
-    pnodes, messages = role('cpp:doxylink', f':cpp:doxylink:`{text}`', text, 1, MagicMock())
+    pnodes, messages = role('cpp:doxylink', f':cpp:doxylink:`{text}`', text, 1, inliner)
 
     assert messages == []
     assert len(pnodes) == 1
     assert pnodes[0].astext() == 'Array'
-    assert pnodes[0]['refuri'] == 'https://example.com/foo.html'
+    assert pnodes[0]['refuri'] == expected
 
 
 @pytest.mark.parametrize('symbol, expected_file', [

@@ -452,9 +452,10 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
     if parse_error_ignore_regexes:
         report_info(app.env, f'Using parse error ignore patterns: {", ".join(parse_error_ignore_regexes)}')
 
-    # Tidy up the root directory path
-    if not rootdir.endswith(('/', '\\')):
-        rootdir = join(rootdir, os.sep)
+    # The root directory is used in a URL, even when building on Windows.
+    rootdir = rootdir.replace('\\', '/')
+    if not rootdir.endswith('/'):
+        rootdir = join(rootdir, '/')
 
     try:
         if is_url(tag_filename):
@@ -546,7 +547,7 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
         # But otherwise we need to add the relative path of the current document to the root source directory to the link
         else:
             relative_path_to_docsrc = os.path.relpath(app.env.srcdir, os.path.dirname(inliner.document.attributes['source']))
-            full_url = join(relative_path_to_docsrc, '/', rootdir, url.file)  # We always use the '/' here rather than os.sep since this is a web link avoids problems like documentation/.\../library/doc/ (mixed slashes)
+            full_url = join(relative_path_to_docsrc.replace(os.sep, '/'), '/', rootdir, url.file)
 
         if url.kind == 'function' and app.config.add_function_parentheses and normalise(title)[1] == '' and not has_explicit_title:
             title = join(title, '()')
