@@ -457,8 +457,10 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
     if not rootdir.endswith('/'):
         rootdir = join(rootdir, '/')
 
+    # Resolve relative paths from the same directory used to read the tag file.
+    local_tag = None if is_url(tag_filename) else os.path.abspath(tag_filename)
     try:
-        if is_url(tag_filename):
+        if local_tag is None:
             hresponse = requests.head(tag_filename, allow_redirects=True)
             if hresponse.status_code != 200:
                 raise FileNotFoundError
@@ -506,6 +508,9 @@ def create_role(app, tag_filename, rootdir, cache_name, pdf=""):
         tag_file_found = True
 
     def find_doxygen_link(name, rawtext, text, lineno, inliner, options={}, content=[]):
+        if local_tag is not None:
+            inliner.document.settings.env.note_dependency(local_tag)
+
         # from :name:`title <part>`
         has_explicit_title, title, part = split_explicit_title(text)
         part = utils.unescape(part)
